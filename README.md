@@ -10,6 +10,18 @@ Oben auf „GED-Datei öffnen“ tippen oder die Datei auf die Seite ziehen. Die
 
 Dieses Repository enthält keine Stammbaumdaten. `.gitignore` schließt GEDCOM-Dateien aus, damit keine versehentlich veröffentlicht wird.
 
+## Filtern
+
+Eine Person antippen und „Nur diesen Zweig zeigen“ wählen: Übrig bleiben die Person, ihre Vorfahren und ihre Nachfahren, neu angeordnet.
+
+- **Ergänzen:** weitere Personen über „+ Filter“ in der Suche, „Zum Filter hinzufügen“ in den Details oder Umschalt-/Strg-Klick im Baum
+- **Richtung:** je Person Vorfahren und Nachfahren einzeln an- und abschalten
+- **Zusätzlich:** Partner und Geschwister einblenden
+- **Im ganzen Baum:** alles zeigen, Personen außerhalb des Filters blass
+- **Zurück:** „Rückgängig“ für den letzten Schritt, „Filter zurücksetzen“ für die Vollansicht
+
+Der Filter gilt auch für die Karte und steht in der Adresse (nur Nummern aus der Datei, keine Namen), lässt sich also als Lesezeichen speichern.
+
 ## Lokal starten
 
 ```sh

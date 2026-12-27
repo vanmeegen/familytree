@@ -34,7 +34,7 @@ h1{font:800 26px/1.05 Alegreya,Georgia,serif;margin:0 auto 0 0}
 #hits:empty{display:none}
 @media(max-width:600px){#stage .tools{bottom:66px}header{padding:8px 12px}h1{font-size:19px}.find{flex:1 1 100%;order:3}header>button{order:4;font-size:15px;min-height:38px}.seg button{min-height:36px}}
 .seg{display:flex;background:var(--bg);border-radius:10px;padding:3px}.seg button{min-height:38px;background:none;font-weight:700}.seg [aria-pressed=true]{background:var(--water);color:var(--on)}
-#hits button{display:block;width:100%;text-align:left;padding:8px 10px;line-height:1.25}
+#hits div{display:flex;gap:4px}#hits button{flex:1;text-align:left;padding:8px 10px;line-height:1.25}#hits .plus{flex:none;color:var(--water);font-weight:700}
 #hits button:hover,#hits button:focus{background:var(--a)}
 #hits small,.chip small{color:var(--soft);display:block;font-size:14px}
 </style>
@@ -42,6 +42,18 @@ h1{font:800 26px/1.05 Alegreya,Georgia,serif;margin:0 auto 0 0}
 <div class="seg" role="group" aria-label="Ansicht"><button id="mT" aria-pressed="true">Baum</button><button id="mK" aria-pressed="false">Karte</button></div>
 <div class="find"><input id="q" type="search" placeholder="Name suchen" aria-label="Name suchen" autocomplete="off"><div id="hits"></div></div>
 <button id="save" hidden>GED-Datei speichern</button><button id="open">GED-Datei öffnen</button><input id="file" type="file" hidden></header>
+<style>
+#filt{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 16px;background:var(--o);border-bottom:1px solid var(--line)}#filt[hidden]{display:none}
+#filt .row{display:flex;gap:8px;align-items:center}#filt b{white-space:nowrap}
+#filt button{min-height:40px;font-size:15px;white-space:nowrap;padding:0 12px}#filt>.row>button{font-weight:700}
+#filt .root{display:flex;align-items:stretch;background:var(--bg);border-radius:10px;overflow:hidden;flex:none}#filt .root button{border-radius:0}
+#filt .root .who{font:700 16px Alegreya,Georgia,serif;padding:0 6px}#filt .root .x{font-size:20px;padding:0 12px}
+#filt .tog{color:var(--soft)}#filt .tog[aria-pressed=true]{background:var(--water);color:var(--on)}#filt button:disabled{opacity:.45;cursor:default}
+#filt .all{background:var(--water);color:var(--on)}#filt :focus-visible{outline-offset:-3px}
+@media(max-width:900px){#filt{padding:6px 12px;gap:6px}#filt .row{flex:1 1 100%;overflow-x:auto;scrollbar-width:none}#filt .row>*{flex:none}}
+.chip.weg{background:none!important;box-shadow:inset 0 0 0 1px var(--line)}
+</style>
+<section id="filt" aria-label="Filter" hidden></section>
 <style>
 #stage{position:relative;flex:1;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -80,6 +92,8 @@ const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d');
 const W=178,H=62;                       // Größe einer Personenkarte
 const MAXCARD=3000,MAXCENTRE=800;     // so viele Karten sind höchstens geladen, so viele Personen zeigt „Zentriert“
 let I={},F={},S={},O=null,fam={},TX='',G=null,only=null,hub=null,NP=0,mode='tree',views={},geo=null,edges=[],labels=[],caps=[],bands=[],cols=[],lay='chrono',laid={},box=null,sel=null,hot=new Set,hotF=new Set,side={},v={x:0,y:0,k:1},vw=0,vh=0,dirty=false,pal={};
+let flt=null,vis=null,fvis=null,isoOn=true,undo=[],lastF=null,laidAll=laid,sub=false,genAll=null,booted=false; // Filter, siehe unten
+const iso=()=>!!flt&&isoOn,hidden=i=>iso()&&!vis.has(i),shown=()=>iso()?vis.size:NP;
 
 /* ---------- GEDCOM lesen ---------- */
 function parse(text){
@@ -178,7 +192,7 @@ function setAt(b,dx,dy){for(const i in b.p){I[i].x=b.p[i][0]+dx;I[i].y=b.p[i][1]
 function pair(me=hub){ // die Hauptperson und ihr Partner, dazu wer zu welcher Familie gehört
   let A,B,cf;
   for(const f of I[me].fs){const o=F[f].sp.find(i=>i!==me);if(!o)continue;const a=walk(me,f),b=walk(o,f);if(o in a.gen||F[f].ch.some(c=>c in a.gen||c in b.gen||I[c].fs.length))continue;A=a;B=b;cf=f;break}
-  if(cf&&!only){fam={};for(const i in A.gen)fam[i]='a';for(const i in B.gen)fam[i]='b'}
+  if(cf&&!only&&!sub){fam={};for(const i in A.gen)fam[i]='a';for(const i in B.gen)fam[i]='b'}
   return{A,B,cf};
 }
 async function centre(){
@@ -191,7 +205,7 @@ async function centre(){
   }else{A=walk(me);const a=await block(A,true);setAt(a,0,0);w=a.w;h=a.h;for(const i in A.gen)done.add(i)}
   // Zweige ohne Verbindung darunter, nebeneinander
   const rest=[];for(const i of only||Object.keys(I))if(!done.has(i)){const c=walk(i);Object.keys(c.gen).forEach(x=>done.add(x));rest.push(await block(c,true))}
-  if(rest.length){rest.sort((a,b)=>b.h-a.h);let x=0,y=h+190,row=0;caps.push({x:0,y:h+140,t:'Eigene Zweige, Verbindung noch offen'});w=Math.max(w,...rest.map(b=>b.w));
+  if(rest.length){rest.sort((a,b)=>b.h-a.h);let x=0,y=h+190,row=0;caps.push({x:0,y:h+140,t:sub?'Im Filter nicht verbunden':'Eigene Zweige, Verbindung noch offen'});w=Math.max(w,...rest.map(b=>b.w));
     for(const b of rest){if(x&&x+b.w>w){x=0;y+=row+90;row=0}setAt(b,x,y);x+=b.w+110;row=Math.max(row,b.h)}h=y+row}
   box={w,h};
   // große Familiennamen für die Übersicht
@@ -257,8 +271,8 @@ function chrono(){
   // Zweige ohne Verbindung darunter, nach Jahreszahlen in dieselben Spalten
   L=[];const C0=col;col={};
   for(const i in I)if(!seen.has(i)){const c=walk(i).gen,d=[];for(const x in c){const y=year(I[x]);if(y&&Object.keys(med).length)d.push(+Object.keys(med).reduce((a,b)=>Math.abs(med[b]-y)<Math.abs(med[a]-y)?b:a)-c[x])}
-    const s=d.length?mid(d):0;for(const x in c)GEN[x]=c[x]+s;go(climb(i,'h',line(I[i].n)))}
-  if(L.length){const old=new Set(Object.keys(Y)),y0=Math.ceil((h+230)/R)*R;caps.push({x:0,y:h+140,t:'Eigene Zweige, Verbindung noch offen'});h=y0+rows(col,L);for(const i in Y)if(!old.has(i))Y[i]+=y0}
+    const s=genAll&&i in genAll&&me in genAll?genAll[i]-genAll[me]:d.length?mid(d):0;for(const x in c)GEN[x]=c[x]+s;go(climb(i,'h',line(I[i].n)))}
+  if(L.length){const old=new Set(Object.keys(Y)),y0=Math.ceil((h+230)/R)*R;caps.push({x:0,y:h+140,t:sub?'Im Filter nicht verbunden':'Eigene Zweige, Verbindung noch offen'});h=y0+rows(col,L);for(const i in Y)if(!old.has(i))Y[i]+=y0}
   L=[...L0,...L];
   // Spalten und dazwischen je Familie eine eigene senkrechte Linie
   let lo=0,hi=0;for(const i in GEN){if(GEN[i]<lo)lo=GEN[i];if(GEN[i]>hi)hi=GEN[i]}const X={},ch={};
@@ -308,14 +322,79 @@ function tiles(){
   for(const x in cx){let o=null;const end=()=>o&&g.r.add(o,o.x,o.y,o.x+W,o.y+o.h);for(const p of cx[x].sort((a,b)=>a.y-b.y)){const s=side[p.id]||'o';if(o&&o.s===s&&p.y-o.y-o.h<45)o.h=p.y+H-o.y;else{end();o={x:p.x,y:p.y,h:H,s}}}end()}
   return g;
 }
+async function compute(){ // mit Filter: dieselbe Anordnung auf einem Teilgraphen, danach die Plätze übertragen
+  if(!iso())return lay==='chrono'?chrono():centre();
+  const g=[I,F,hub,NP,sel],i2={},f2={};genAll=walk(hub).gen;
+  for(const i of vis)i2[i]=Object.assign(Object.create(I[i]),{fs:[],fc:[],x:undefined,y:undefined});
+  for(const i in F){const sp=F[i].sp.filter(j=>vis.has(j)),ch=F[i].ch.filter(j=>vis.has(j));if(sp.length+ch.length<2)continue;f2[i]=Object.assign(Object.create(F[i]),{sp,ch,x:undefined,y:undefined});sp.forEach(j=>i2[j].fs.push(i));ch.forEach(j=>i2[j].fc.push(i))}
+  if(lay!=='chrono')document.body.inert=true; // ELK rechnet nebenher, solange darf niemand den Teilgraphen anfassen
+  try{I=i2;F=f2;hub=flt.roots[0].id;NP=vis.size;if(sel&&!vis.has(sel))sel=null;sub=true;lay==='chrono'?chrono():await centre()}
+  finally{[I,F,hub,NP,sel]=g;sub=false;genAll=null;only=null;document.body.inert=false}
+  for(const[a,b]of[[I,i2],[F,f2]])for(const i in a){a[i].x=b[i]?.x;a[i].y=b[i]?.y}
+}
 async function arrange(){ // gewählte Anordnung berechnen oder aus dem Speicher holen
-  const s=laid[lay];if(!s){lay==='chrono'?chrono():await centre();G=tiles();const pos=o=>{const r=[];for(const i in o)if(o[i].x!==undefined)r.push(o[i],o[i].x,o[i].y);return r};laid[lay]={G,edges,labels,caps,bands,cols,box,i:pos(I),f:pos(F)};return}
+  const s=laid[lay];if(!s){await compute();G=tiles();const pos=o=>{const r=[];for(const i in o)if(o[i].x!==undefined)r.push(o[i],o[i].x,o[i].y);return r};laid[lay]={G,edges,labels,caps,bands,cols,box,i:pos(I),f:pos(F)};return}
   ({G,edges,labels,caps,bands,cols,box}=s);if(s.i.length<NP*3)for(const i in I)I[i].x=I[i].y=undefined;for(const l of[s.i,s.f])for(let n=0;n<l.length;n+=3){l[n].x=l[n+1];l[n].y=l[n+2]}
 }
 let elkP;const elk=()=>elkP??=new Promise((ok,no)=>{if(window.ELK)return ok(ELK);const t=$('elk'),s=document.createElement('script');if(t.textContent.trim()){s.textContent=t.textContent;document.head.append(s);return ok(ELK)}s.src=t.dataset.src;s.onload=()=>ok(ELK);s.onerror=()=>{elkP=null;no(Error('ELK'))};document.head.append(s)});
 const first=()=>{ // Startansicht: chronologisch alle Spalten in voller Breite, auf Höhe der ersten Person
-  if(lay!=='chrono')return whole();const w=whole(),k=Math.max(w.k,Math.min(1,(vw-28)/box.w,1)),p=I[hub];if(k<=w.k*1.05)return w;return{k,x:14,y:Math.min(HEAD+16,vh/2-(p.y+H/2)*k)}};
+  if(lay!=='chrono'||iso())return whole();const w=whole(),k=Math.max(w.k,Math.min(1,(vw-28)/box.w,1)),p=I[hub];if(k<=w.k*1.05)return w;return{k,x:14,y:Math.min(HEAD+16,vh/2-(p.y+H/2)*k)}};
 let busy=false;
+
+/* ---------- Filter ----------
+   Jede gewählte Person bringt ihre Vorfahren und Nachfahren mit, mehrere Personen ergänzen sich.
+   vis enthält alle Personen im Filter. iso(): nur diese anordnen, sonst bleiben im ganzen Baum die übrigen blass. */
+function hull(){
+  vis=fvis=null;if(!flt)return;vis=new Set;
+  for(const r of flt.roots){vis.add(r.id);if(r.up)anc(r.id).forEach(i=>vis.add(i));if(r.down)desc(r.id).forEach(i=>vis.add(i))}
+  if(flt.sib)for(const i of[...vis])for(const f of I[i].fc)F[f].ch.forEach(j=>vis.add(j));
+  if(flt.par)for(const i of[...vis])for(const f of I[i].fs)F[f].sp.forEach(j=>vis.add(j));
+  fvis=new Set;for(const f of Object.values(F)){let n=0;for(const i of f.sp)n+=vis.has(i);for(const i of f.ch)n+=vis.has(i);if(n>1)fvis.add(f.id)}
+}
+function filterPlaces(){lineOf=null;if(O)for(const o of Object.values(O)){o.every??=o.ev;o.ev=iso()?o.every.filter(e=>vis.has(e.i)):o.every;o.ppl=new Set(o.ev.map(e=>e.i))}}
+const rootOf=id=>flt?.roots.find(r=>r.id===id),fresh=id=>({id,up:true,down:true});
+async function setFilter(next,anchor,back){ // next: {roots,sib,par} oder null. anchor: diese Person bleibt beim Umbau an ihrem Platz
+  if(busy||!G)return;if(!next?.roots.length)next=null;if(!next&&!flt)return;
+  if(!back){undo.push(flt);if(undo.length>50)undo.shift()}
+  if(flt)lastF=flt;if(!flt)isoOn=true;flt=next;await refilter(anchor);
+}
+async function setIso(on){if(on===isoOn||busy||!flt)return;isoOn=on;await refilter(sel)}
+async function refilter(anchor){
+  busy=true;cancelAnimationFrame(anim);const key=document.activeElement?.dataset?.k,p=I[anchor],s=mode==='tree'&&p?.x!==undefined?[p.x*v.k+v.x,p.y*v.k+v.y]:null;
+  hull();laid=iso()?{}:laidAll;views={};filterPlaces();writeHash();bar();
+  if(lay!=='chrono'&&!laid[lay])$('msg').textContent='Zweig wird angeordnet …';
+  box=null;try{await arrange()}catch(e){console.error(e);only=null;lay='chrono';press();await arrange()}
+  $('msg').textContent='';busy=false;if(key)document.querySelector(`#filt [data-k="${CSS.escape(key)}"]`)?.focus();
+  if(sel&&!iso())pick(sel,false,true);else none(); // gefiltert: Details zu, damit der Zweig Platz hat
+  if(s&&p.x!==undefined)v={k:v.k,x:s[0]-p.x*v.k,y:s[1]-p.y*v.k};ask();
+  later(()=>{if(busy||!box)return;const w=whole(),q=p?.x!==undefined&&p;fly(mode!=='tree'||!q?w:!iso()?at(q,Math.max(.5,v.k)):w.k<.32?at(q,.5):w)});
+}
+const only1=id=>setFilter({...flt,roots:[fresh(id)]},id),addRoot=id=>setFilter({...flt,roots:[...(flt?.roots||[]),fresh(id)]},id),
+  dropRoot=id=>setFilter({...flt,roots:flt.roots.filter(r=>r.id!==id)},id),toggleRoot=id=>rootOf(id)?dropRoot(id):addRoot(id),
+  turn=(id,k)=>setFilter({...flt,roots:flt.roots.map(r=>r.id===id?{...r,[k]:!r[k]}:r)},id);
+function bar(){
+  const f=$('filt');f.hidden=!flt;if(!flt)return f.replaceChildren();
+  const btn=(k,t,fn,c,on,label)=>{const b=el('button',c||'',t);b.dataset.k=k;b.onclick=fn;if(on!==undefined)b.setAttribute('aria-pressed',on);if(label){b.setAttribute('aria-label',label);b.title=label}return b};
+  const n=x=>x.toLocaleString('de'),left=f.firstChild?.scrollLeft||0;
+  f.replaceChildren(
+    el('div','row',el('b','',n(vis.size)+' von '+n(NP)+' Personen'),...flt.roots.map(r=>{const w=full(I[r.id]);return el('div','root',
+      btn('d'+r.id,'◂ Nachfahren',()=>turn(r.id,'down'),'tog',r.down,'Nachfahren von '+w),btn('w'+r.id,w,()=>pick(r.id,true),'who'),
+      btn('u'+r.id,'Vorfahren ▸',()=>turn(r.id,'up'),'tog',r.up,'Vorfahren von '+w),btn('x'+r.id,'×',()=>dropRoot(r.id),'x',undefined,w+' aus dem Filter entfernen'))}),
+      btn('plus','+ Person',()=>$('q').focus())),
+    el('div','row',(()=>{const g=el('div','seg',btn('iso','Nur Filter',()=>setIso(true),'',isoOn),btn('ganz','Im ganzen Baum',()=>setIso(false),'',!isoOn));g.setAttribute('role','group');g.setAttribute('aria-label','Darstellung des Filters');return g})(),
+      btn('par','Partner',()=>setFilter({...flt,par:!flt.par},sel),'tog',!!flt.par,'Partner mit anzeigen'),btn('sib','Geschwister',()=>setFilter({...flt,sib:!flt.sib},sel),'tog',!!flt.sib,'Geschwister mit anzeigen'),
+      btn('undo','Rückgängig',()=>setFilter(undo.pop(),sel,true)),btn('reset','Filter zurücksetzen',()=>setFilter(null,sel),'all')));
+  f.firstChild.scrollLeft=left;
+}
+// Der Filter steht in der Adresse und lässt sich so als Lesezeichen speichern. Dort stehen nur Nummern aus der Datei, keine Namen.
+function writeHash(){const q=new URLSearchParams;if(flt){q.set('filter',flt.roots.map(r=>encodeURIComponent(r.id.replace(/@/g,''))+'~'+(r.up?'v':'')+(r.down?'n':'')).join(','));const m=[flt.par&&'partner',flt.sib&&'geschwister'].filter(Boolean);if(m.length)q.set('mit',m.join(','));if(!isoOn)q.set('ansicht','baum')}
+  try{history.replaceState(null,'',flt?'#'+q:location.pathname+location.search)}catch{}}
+function readHash(){try{const q=new URLSearchParams(location.hash.slice(1)),m=(q.get('mit')||'').split(','),seen=new Set;
+    const roots=(q.get('filter')||'').split(',').map(x=>{const[a,b='vn']=x.split('~');return{id:'@'+decodeURIComponent(a)+'@',up:b.includes('v'),down:b.includes('n')}}).filter(r=>Object.hasOwn(I,r.id)&&!seen.has(r.id)&&seen.add(r.id));
+    return roots.length?{f:{roots,par:m.includes('partner'),sib:m.includes('geschwister')},iso:q.get('ansicht')!=='baum'}:null}catch{return null}}
+async function fromHash(){const h=readHash();if(busy||!G)return;await setFilter(h?.f||null);if(h&&!h.iso)await setIso(false)}
+addEventListener('hashchange',fromHash);
+
 function press(){$('lC').setAttribute('aria-pressed',lay==='chrono');$('lZ').setAttribute('aria-pressed',lay!=='chrono');$('key').style.top=lay==='chrono'&&mode==='tree'?HEAD+8+'px':'';$('lay').hidden=mode==='map'}
 async function setLay(l){if(l===lay||busy||!box)return;busy=true;cancelAnimationFrame(anim);lay=l;try{localStorage.setItem('anordnung',l)}catch{}press();
   if(!laid[l]){box=null;$('msg').textContent='Stammbaum wird angeordnet …';ask();await new Promise(r=>setTimeout(r,40));try{await arrange()}catch(e){console.error(e);only=null;lay=l==='chrono'?'centre':'chrono';await arrange();press();$('msg').textContent='Diese Anordnung konnte nicht berechnet werden.';await new Promise(r=>setTimeout(r,2500))}$('msg').textContent=''}else await arrange();
@@ -340,28 +419,31 @@ function drawTree(){
   cx.setTransform(r,0,0,r,0,0);cx.fillStyle=pal.bg;cx.fillRect(0,0,vw,vh);if(!box)return;
   cx.setTransform(r*k,0,0,r*k,r*v.x,r*v.y);
   const x0=-v.x/k-W,y0=-v.y/k-H,x1=(vw-v.x)/k,y1=(vh-v.y)/k;
-  for(const{b,q}of G.b.get(x0,y0,x1,y1,3/k,MAXCARD)){cx.fillStyle=pal[b.s];cx.globalAlpha=b.alt?.5:.26;rr(...q,14);cx.fill()}cx.globalAlpha=1;
+  const dim=flt&&!iso();
+  for(const{b,q}of G.b.get(x0,y0,x1,y1,3/k,MAXCARD)){cx.fillStyle=pal[b.s];cx.globalAlpha=(b.alt?.5:.26)*(dim?.5:1);rr(...q,14);cx.fill()}cx.globalAlpha=1;
   const isHot=e=>hotF.has(e.f)&&(hot.has(e.i)||e.i===sel);
   cx.lineJoin='round';cx.strokeStyle=pal.line;cx.lineWidth=Math.max(1.5,1/k);cx.beginPath();
-  const lng=[],wire=e=>k<.12?e.p.forEach((q,n)=>n?cx.lineTo(...q):cx.moveTo(...q)):path(e.p);
-  for(const e of G.e.get(x0,y0,x1,y1,k<.12?14/k:0,6000))if(!isHot(e))e.s>6000?lng.push(e):wire(e);cx.stroke();
+  const lng=[],pale=[],wire=e=>k<.12?e.p.forEach((q,n)=>n?cx.lineTo(...q):cx.moveTo(...q)):path(e.p);
+  for(const e of G.e.get(x0,y0,x1,y1,k<.12?14/k:0,6000))if(!isHot(e))dim&&!(fvis.has(e.f)&&vis.has(e.i))?pale.push(e):e.s>6000?lng.push(e):wire(e);cx.stroke();
+  if(pale.length){cx.globalAlpha=.2;cx.beginPath();pale.forEach(wire);cx.stroke();cx.globalAlpha=1}
   if(lng.length){cx.globalAlpha=.16;cx.lineWidth=1/k;cx.beginPath();lng.forEach(wire);cx.stroke();cx.globalAlpha=1} // sehr weite Wege nur andeuten
   if(hotF.size){cx.strokeStyle=pal.hot;cx.lineWidth=Math.max(3,2/k);cx.beginPath();let n=0;for(const f of hotF){for(const e of G.of.get(f)||[])if(isHot(e))path(e.p);if(++n>MAXCARD)break}cx.stroke()}
   if(k>.05)for(const f of G.f.get(x0,y0,x1,y1,0,MAXCARD)){cx.fillStyle=hotF.has(f.id)?pal.hot:pal.line;cx.beginPath();cx.arc(f.x+5,f.y+5,Math.max(4,1.5/k),0,7);cx.fill()}
   const txt=k>.3;cx.textBaseline='alphabetic';cx.textAlign='left';let l=k>.05?G.p.get(x0,y0,x1,y1,0,MAXCARD+1):null;drawn=l?.length||0;
   if(!l||l.length>MAXCARD){ // von weit weg: Balken statt einzelner Karten, dazu nur die markierten Personen
-    const b=G.r.get(x0,y0,x1,y1,2/k,MAXCARD);drawn=b.length;for(const q of b){cx.fillStyle=pal[q.s==='r'?'water':q.s];cx.fillRect(q.x,q.y,W,q.h)}
-    l=[];for(const i of[sel,...hot]){const p=I[i];if(p?.x!==undefined)l.push(p);if(l.length>=MAXCARD)break}for(const i of tops)if(I[i].x!==undefined)l.push(I[i])}
-  for(const p of l){const s=p.id===sel,rt=side[p.id]==='r';
+    const b=G.r.get(x0,y0,x1,y1,2/k,MAXCARD);drawn=b.length;if(dim)cx.globalAlpha=.25;for(const q of b){cx.fillStyle=pal[q.s==='r'?'water':q.s];cx.fillRect(q.x,q.y,W,q.h)}cx.globalAlpha=1;
+    l=[];for(const i of[...(dim?vis:[]),sel,...hot]){const p=I[i];if(p?.x!==undefined)l.push(p);if(l.length>=MAXCARD)break}for(const i of tops)if(I[i].x!==undefined)l.push(I[i])}
+  for(const p of l){const s=p.id===sel,rt=side[p.id]==='r',root=flt&&rootOf(p.id);if(dim)cx.globalAlpha=vis.has(p.id)||s?1:.25;
     cx.fillStyle=s||rt?pal.water:pal[side[p.id]||'o'];rr(p.x,p.y,W,H,10);cx.fill();
     if(s||hot.has(p.id)){cx.strokeStyle=pal.hot;cx.lineWidth=Math.max(s?5:2.5,(s?4:1.5)/k);cx.stroke()}
     else if(!side[p.id]){cx.strokeStyle=pal.line;cx.lineWidth=1;cx.stroke()}
+    if(root){cx.strokeStyle=pal.ink;cx.lineWidth=Math.max(2.5,1.5/k);rr(p.x-6,p.y-6,W+12,H+12,15);cx.stroke()}
     if(!txt)continue;
     const c=card(p);cx.fillStyle=s||rt?pal.on:pal.ink;
     cx.font=FT[0];cx.fillText(c[0],p.x+10,p.y+19);cx.font=FT[1];cx.fillText(c[1],p.x+10,p.y+37);
     cx.font=FT[2];if(!s&&!rt)cx.fillStyle=pal.soft;cx.fillText(c[2],p.x+10,p.y+54);
   }
-  if(txt)ahead(x0,y0,x1,y1);
+  cx.globalAlpha=1;if(txt)ahead(x0,y0,x1,y1);
   if(k>=.3){cx.fillStyle=pal.ink;cx.font='800 26px Alegreya,Georgia,serif';for(const b of bands)if(b.n&&b.x>x0-W&&b.x<x1&&b.y>y0&&b.y<y1+H)cx.fillText(fit(b.n,W+60),b.x,b.y)}
   cx.fillStyle=pal.soft;cx.font='700 60px "Alegreya Sans",sans-serif';for(const c of caps)cx.fillText(c.t,c.x,c.y);
   const far=k<(cols.length?.3:.38);$('key').style.opacity=far?1:0;
@@ -385,7 +467,7 @@ function zoom(f,x=vw/2,y=vh/2){const k=clampK(v.k*f);v.x=x-(x-v.x)*k/v.k;v.y=y-(
 function fly(t){cancelAnimationFrame(anim);if(matchMedia('(prefers-reduced-motion:reduce)').matches){v=t;return ask()}
   const a={...v},c0=[(vw/2-a.x)/a.k,(vh/2-a.y)/a.k],c1=[(vw/2-t.x)/t.k,(vh/2-t.y)/t.k],s=performance.now();
   (function step(n){const q=Math.min(1,Math.max(0,(n-s)/450)),e=1-(1-q)**3,k=a.k*(t.k/a.k)**e,X=c0[0]+(c1[0]-c0[0])*e,Y=c0[1]+(c1[1]-c0[1])*e;v={k,x:vw/2-X*k,y:vh/2-Y*k};ask();if(q<1)anim=requestAnimationFrame(step)})(s)}
-const whole=()=>{if(mode==='map')return fitPts(Object.values(O));const t=$('key').offsetHeight+16+(cols.length?HEAD-4:0),k=Math.min((vw-28)/box.w,(vh-t-12)/box.h);return{k,x:(vw-box.w*k)/2,y:t+(vh-t-12-box.h*k)/2}};
+const whole=()=>{if(mode==='map')return fitPts(Object.values(O).filter(o=>o.ppl.size));const t=$('key').offsetHeight+16+(cols.length?HEAD-4:0),k=Math.min((vw-28)/box.w,(vh-t-12)/box.h,1.4);return{k,x:(vw-box.w*k)/2,y:t+(vh-t-12-box.h*k)/2}};
 const at=(p,k)=>({k,x:vw/2-(p.x+W/2)*k,y:vh/2-(p.y+H/2)*k});
 const P=new Map;let moved=0,down=0,vel=[0,0],last=0,tap=0;
 const rel=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
@@ -396,7 +478,7 @@ cv.addEventListener('pointermove',e=>{const o=P.get(e.pointerId);if(!o)return;co
     v.x+=m1[0]-m0[0];v.y+=m1[1]-m0[1];if(d0>0)zoom(d1/d0,...m1)}
   last=e.timeStamp;P.set(e.pointerId,n)});
 const up=e=>{if(!P.has(e.pointerId))return;const n=P.get(e.pointerId);P.delete(e.pointerId);if(P.size||e.type==='pointercancel')return;
-  if(moved<=8&&e.timeStamp-down<700){if(e.timeStamp-tap<320){tap=0;const q=clampK(v.k*2.2);return fly({k:q,x:n[0]-(n[0]-v.x)*q/v.k,y:n[1]-(n[1]-v.y)*q/v.k})}tap=e.timeStamp;if(mode==='map'){tapMap(n);return}const h=hit(n);if(h)pick(h);return}
+  if(moved<=8&&e.timeStamp-down<700){if(e.timeStamp-tap<320){tap=0;const q=clampK(v.k*2.2);return fly({k:q,x:n[0]-(n[0]-v.x)*q/v.k,y:n[1]-(n[1]-v.y)*q/v.k})}tap=e.timeStamp;if(mode==='map'){tapMap(n);return}const h=hit(n);if(h)e.shiftKey||e.ctrlKey||e.metaKey?toggleRoot(h):pick(h);return}
   if(moved<90&&moved>=99||e.timeStamp-last>60)return;let [a,b]=vel,t=performance.now();if(Math.hypot(a,b)<.15)return;
   (function glide(q){const d=Math.max(0,Math.min(40,q-t));t=q;v.x+=a*d;v.y+=b*d;const s=.995**d;a*=s;b*=s;ask();if(Math.hypot(a,b)>.02)anim=requestAnimationFrame(glide)})(t)};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -406,13 +488,14 @@ function hit([x,y]){const X=(x-v.x)/v.k,Y=(y-v.y)/v.k,m=Math.max(0,14/v.k-10);le
 
 /* ---------- Details ---------- */
 function el(t,c,...k){const n=document.createElement(t);if(c)n.className=c;n.append(...k.filter(x=>x!=null&&x!==''));return n}
-function chip(id,extra){const p=I[id],b=el('button','chip',full(p),el('small','',[life(p),extra].filter(Boolean).join(', ')));b.dataset.s=side[id]||'o';b.onclick=()=>pick(id,true);return b}
+function chip(id,extra){const p=I[id],b=el('button','chip',full(p),el('small','',[life(p),extra].filter(Boolean).join(', ')));b.dataset.s=side[id]||'o';if(hidden(id)){b.classList.add('weg');b.title='Im Filter ausgeblendet'}b.onclick=()=>pick(id,true);return b}
 function ortB(e){if(!e?.d&&!e?.p)return'';const s=e.d?day(e.d):'';if(!e.p)return s;if(!e.o)return s+(s?' in ':'')+e.p;const b=el('button','ort',e.p);b.onclick=()=>showPlace(e.o);return el('span','',s+(s?' in ':''),b)}
 const evP=(t,e)=>el('p','',t,ortB(e));
 const group=(t,l)=>l.length?el('div','rel',el('h3','',t),el('div','chips',...l)):null;
-function none(){place=null;sel=null;legend();hot=new Set;hotF=new Set;$('info').replaceChildren(el('div','in',el('p','',mode==='map'?'Tippe auf einen Kreis, um zu sehen, wer dort geboren wurde, heiratete oder starb. Die Zahl nennt die Personen.':''+(lay==='centre'&&NP>MAXCENTRE?'Zu sehen sind die '+MAXCENTRE.toLocaleString('de')+' nächsten Verwandten. Such eine andere Person, um dort neu zu zentrieren. ':'')+'Tippe auf eine Person, um ihre Daten zu sehen. Mit zwei Fingern zoomst du.')));ask()}
+function none(){place=null;sel=null;legend();hot=new Set;hotF=new Set;$('info').replaceChildren(el('div','in',el('p','',mode==='map'?'Tippe auf einen Kreis, um zu sehen, wer dort geboren wurde, heiratete oder starb. Die Zahl nennt die Personen.':''+(lay==='centre'&&shown()>MAXCENTRE?'Zu sehen sind die '+MAXCENTRE.toLocaleString('de')+' nächsten Verwandten. Such eine andere Person, um dort neu zu zentrieren. ':'')+'Tippe auf eine Person, um ihre Daten zu sehen. Mit zwei Fingern zoomst du.')));
+  if(!flt&&G){const a=el('div','');if(lastF){const b=el('button','','Letzten Filter wiederherstellen');b.onclick=()=>setFilter({...lastF,roots:lastF.roots});a.className='acts';a.append(b)}else a.append(el('p','','„Nur diesen Zweig zeigen“ blendet alle außer den Vorfahren und Nachfahren einer Person aus. Danach kannst du weitere Personen ergänzen.'));$('info').firstChild.append(a)}ask()}
 function pick(id,go,quiet){
-  if(mode==='tree'&&I[id].x===undefined)return recentre(id);
+  const hid=hidden(id);if(mode==='tree'&&!hid&&I[id].x===undefined)return recentre(id);
   sel=id;place=null;hotF=new Set;hot=new Set([...anc(id,hotF),...desc(id,hotF)]);legend();const p=I[id],D=rec(p);
   const a=el('div','',el('h2','',full(p)));
   if(p.nick&&!p.g.includes(p.nick))a.append(el('p','','Genannt '+p.nick));
@@ -422,8 +505,11 @@ function pick(id,go,quiet){
   if(D.occ)a.append(el('p','','Beruf: '+D.occ));
   const acts=el('div','acts'),btn=(t,f,c)=>{const b=el('button',c||'',t);b.onclick=f;acts.append(b)};
   if(mode==='map'){btn('Im Baum zeigen',()=>setMode('tree'),'main')}
-  else{btn('Hierhin zoomen',()=>fly(at(p,1.3)),'main');if(places(p).length||home(p))btn('Auf der Karte zeigen',()=>setMode('map'))}
-  if(mode==='tree'&&lay==='centre'&&NP>MAXCENTRE)btn('Hier zentrieren',()=>recentre(id));
+  else{if(!hid)btn('Hierhin zoomen',()=>fly(at(p,1.3)),'main');if(places(p).length||home(p))btn('Auf der Karte zeigen',()=>setMode('map'))}
+  if(hid)a.append(el('p','','Im Filter ausgeblendet.'));
+  if(flt)rootOf(id)?btn('Aus dem Filter entfernen',()=>dropRoot(id)):btn('Zum Filter hinzufügen',()=>addRoot(id),hid?'main':'');
+  if(!flt||flt.roots.length>1||!rootOf(id))btn('Nur diesen Zweig zeigen',()=>only1(id));
+  if(mode==='tree'&&!hid&&lay==='centre'&&shown()>MAXCENTRE)btn('Hier zentrieren',()=>recentre(id));
   btn('Schließen',none);a.append(acts);
   const par=parents(p),sib=[...new Set(p.fc.flatMap(f=>F[f].ch))].filter(i=>i!==id),half=[...new Set(par.flatMap(i=>I[i].fs).flatMap(f=>F[f].ch))].filter(i=>i!==id&&!sib.includes(i));
   const b=el('div','',group('Eltern',par.map(i=>chip(i))),group('Geschwister',sib.map(i=>chip(i))),group('Halbgeschwister',half.map(i=>chip(i))),
@@ -432,7 +518,7 @@ function pick(id,go,quiet){
   if(D.src.length)c.append(el('div','rel',el('h3','','Quellen'),el('ul','',...D.src.map(s=>el('li','',title(s))))));
   const box2=el('div','in',a,b);if(c.childNodes.length)box2.append(c);$('info').replaceChildren(box2);$('info').scrollTop=0;
   if(mode==='map'){if(!home(p))a.append(el('p','','Zu dieser Person ist kein Ort mit bekannter Lage eingetragen.'));if(!quiet)showPerson(p);return ask()}
-  if(go)fly(at(p,Math.max(v.k,.8)));ask();
+  if(hid)return ask();if(go)fly(at(p,Math.max(v.k,.8)));ask();
   // Person nach dem Aufklappen der Details sichtbar halten
   if(!go&&!quiet)requestAnimationFrame(()=>requestAnimationFrame(()=>{const y=(p.y+H)*v.k+v.y;if(y>vh-10)fly({...v,y:v.y-(y-vh*.6)})}));
 }
@@ -450,7 +536,7 @@ let lineOf=null,lineL=[];
 function lines(p){ // Herkunft: vom Ort der Eltern zum Ort des Kindes, über alle Vorfahren
   if(lineOf===p)return lineL;lineOf=p;const out=new Map;for(const i of[p.id,...anc(p.id)]){const c=home(I[i]);if(!c)continue;
     (function up(id,n){for(const q of parents(I[id])){const h=home(I[q]);if(h){if(h!==c)out.set(h+'>'+c,[O[h],O[c]])}else if(n<4)up(q,n+1)}})(i,0)}
-  return lineL=[...out.values()].slice(0,2000)}
+  return lineL=[...out.values()].filter(q=>q.every(o=>o.ppl.size)).slice(0,2000)}
 function fitPts(l,kmax=22){if(!l.length)return{...v};const t=$('key').offsetHeight+30,xs=l.map(o=>o.X),ys=l.map(o=>o.Y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   const k=Math.max(.05,Math.min(kmax,(vw-150)/Math.max(.01,x1-x0),(vh-t-60)/Math.max(.01,y1-y0)));return{k,x:vw/2-(x0+x1)/2*k,y:t+(vh-t-20)/2-(y0+y1)/2*k}}
 const later=f=>requestAnimationFrame(()=>requestAnimationFrame(f)); // erst messen, wenn die Details offen sind
@@ -470,7 +556,7 @@ function drawMap(){
       cx.globalAlpha=1;cx.strokeStyle=pal.line;cx.setLineDash([6/k,4/k]);cx.lineWidth=(k<.2?.8:1.3)/k;cx.stroke(g.border);cx.setLineDash([]);cx.restore()}}
   cx.setTransform(r,0,0,r,0,0);
   // nahe Orte zu einem Kreis zusammenfassen
-  const l=[];for(const o of Object.values(O)){const x=o.X*k+v.x,y=o.Y*k+v.y;if(x>-60&&x<vw+60&&y>-60&&y<vh+60)l.push({o,x,y,n:o.ppl.size})}l.sort((a,b)=>b.n-a.n);l.length=Math.min(l.length,2500);clus=[];
+  const l=[];for(const o of Object.values(O)){if(!o.ppl.size)continue;const x=o.X*k+v.x,y=o.Y*k+v.y;if(x>-60&&x<vw+60&&y>-60&&y<vh+60)l.push({o,x,y,n:o.ppl.size})}l.sort((a,b)=>b.n-a.n);l.length=Math.min(l.length,2500);clus=[];
   for(const q of l){const c=clus.find(c=>Math.hypot(c.x-q.x,c.y-q.y)<c.r+13);if(c){c.all.push(q.o);q.o.ppl.forEach(i=>c.ppl.add(i))}else clus.push({x:q.x,y:q.y,o:q.o,all:[q.o],ppl:new Set(q.o.ppl),r:10+Math.min(14,Math.sqrt(q.n)*2)})}
   const used=[],free=a=>!used.some(b=>a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3]),inside=c=>c.x>-40&&c.x<vw+40&&c.y>-40&&c.y<vh+40;
   const me=sel&&I[sel],mine=new Set(me?places(me):[]);
@@ -495,15 +581,15 @@ function openPlace(o){sel=null;legend();hot=new Set;hotF=new Set;place=o.k;
   const by=t=>{const m=new Map;o.ev.filter(e=>e.t===t).sort((a,b)=>a.y-b.y).forEach(e=>m.has(e.i)||m.set(e.i,e));return[...m.values()].map(e=>chip(e.i))};
   const n=o.ppl.size,other=Object.keys(o.names).filter(x=>x!==o.n),acts=el('div','acts');
   for(const[t,f]of[['Näher heran',()=>fly(fitPts([o],Math.min(60,Math.max(14,v.k*2))))],['Alle Orte',()=>{none();fly(whole())}],['Schließen',none]]){const b=el('button','',t);b.onclick=f;acts.append(b)}
-  $('info').replaceChildren(el('div','in',el('div','',el('h2','',o.n),el('p','',n===1?'1 Person':n+' Personen'),other.length?el('p','','Auch als: '+other.join(', ')):'',o.about?el('p','','Die Lage ist nur ungefähr oder vermutet.'):'',acts),el('div','',group('Hier geboren',by('b')),group('Hier geheiratet',by('m')),group('Hier gestorben',by('d')))));
+  $('info').replaceChildren(el('div','in',el('div','',el('h2','',o.n),el('p','',n===1?'1 Person':n?n+' Personen':'Im Filter ist hier niemand.'),other.length?el('p','','Auch als: '+other.join(', ')):'',o.about?el('p','','Die Lage ist nur ungefähr oder vermutet.'):'',acts),el('div','',group('Hier geboren',by('b')),group('Hier geheiratet',by('m')),group('Hier gestorben',by('d')))));
   $('info').scrollTop=0;ask();later(()=>{const y=o.Y*v.k+v.y,x=o.X*v.k+v.x;if(y>vh-30||y<40||x<20||x>vw-20)fly({...v,x:v.x+vw/2-x,y:v.y+vh/2-y})})}
 function showPlace(k){if(mode!=='map')setMode('map',true);openPlace(O[k]);later(()=>fly(fitPts([O[k]],Math.max(9,Math.min(22,v.k)))))}
 function legend(){const s=(c,t)=>{const i=el('i','');i.style.background=`var(--${c})`;return el('span','',i,t)},[a,b]=tops.map(i=>I[i]);
   const line=p=>{let q=p,n=0;while(q&&(q.priv||!q.n)&&n++<9){const u=parents(q);q=I[u.find(i=>I[i].sex==='M')||u[0]]}return q?.n||'?'},anc=p=>p.priv?'Vorfahren '+line(p):'Vorfahren von '+(p.g||p.n||'?');
-  $('key').replaceChildren(...(!a?[]:mode==='map'?(b?[s('amber','Familie '+line(a)),s('water','Familie '+line(b)),s('line','weitere Zweige')]:[]):[s('a',anc(a)),...(b?[s('b',anc(b))]:[]),s('o','weitere Verwandte')]));
+  $('key').replaceChildren(...(!a?[]:mode==='map'?(b?[s('amber','Familie '+line(a)),s('water','Familie '+line(b)),s('line','weitere Zweige')]:[]):[s('a',anc(a)),...(b?[s('b',anc(b))]:[]),s('o','weitere Verwandte'),...(flt?[s('ink','im Filter gewählt')]:[])]));
   if(mode==='map'&&sel)$('key').append(s('hot','Lebensweg'),s('ink','Herkunft der Vorfahren'))}
 function setMode(m,quiet){if(m===mode)return;cancelAnimationFrame(anim);views[mode]=v;mode=m;$('mT').setAttribute('aria-pressed',m==='tree');$('mK').setAttribute('aria-pressed',m==='map');
-  if(m==='map'){needPlaces();needGeo()}press();legend();const s=sel;if(!views[m])v={x:0,y:0,k:1};v=views[m]||(m==='map'?whole():first());
+  if(m==='map'){needPlaces();filterPlaces();needGeo()}press();legend();const s=sel;if(!views[m])v={x:0,y:0,k:1};v=views[m]||(m==='map'?whole():first());
   if(s)m==='map'?pick(s):pick(s,true);else if(!quiet)none();ask()}
 try{if(localStorage.getItem('anordnung')==='centre')lay='centre'}catch{}
 $('lC').onclick=()=>setLay('chrono');$('lZ').onclick=()=>setLay('centre');
@@ -513,8 +599,9 @@ $('mT').onclick=()=>setMode('tree');$('mK').onclick=()=>setMode('map');
 const plain=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 $('q').addEventListener('input',()=>{const w=plain($('q').value).split(/\s+/).filter(Boolean);
   const l=[];if(w.length)for(const i in I){const p=I[i],t=p.q??=plain(full(p)+' '+p.nick+' '+life(p));if(w.every(x=>t.includes(x))){l.push(p);if(l.length>=2000)break}}
-  $('hits').replaceChildren(...(l.sort((a,b)=>full(a).localeCompare(full(b),'de')).slice(0,40).map(p=>{const b=el('button','',full(p),el('small','',[life(p),rec(p).b?.p].filter(Boolean).join(', ')));b.onclick=()=>{$('hits').replaceChildren();$('q').value='';$('q').blur();pick(p.id,true)};return b})))});
-$('q').addEventListener('keydown',e=>{if(e.key==='Enter')$('hits').firstChild?.click();if(e.key==='Escape')$('hits').replaceChildren()});
+  $('hits').replaceChildren(...(l.sort((a,b)=>full(a).localeCompare(full(b),'de')).slice(0,40).map(p=>{const b=el('button','',full(p),el('small','',[life(p),rec(p).b?.p].filter(Boolean).join(', ')));const done=f=>()=>{$('hits').replaceChildren();$('q').value='';$('q').blur();f(p.id)},c=el('button','plus',rootOf(p.id)?'✓ Filter':'+ Filter');
+    b.onclick=done(i=>pick(i,true));c.setAttribute('aria-label',full(p)+(rootOf(p.id)?' ist im Filter gewählt, entfernen':' zum Filter hinzufügen'));c.onclick=done(toggleRoot);return el('div','',b,c)})))});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')$('hits').querySelector('button')?.click();if(e.key==='Escape')$('hits').replaceChildren()});
 
 /* ---------- Start ---------- */
 $('in').onclick=()=>fly({...zoomed(1.7)});$('out').onclick=()=>fly({...zoomed(1/1.7)});$('all').onclick=()=>fly(whole());
@@ -532,12 +619,14 @@ $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';openFile(f)};
 document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
 async function load(text){
   const keep=[I,F,S,O,fam,TX,NP];try{build(text)}catch(x){[I,F,S,O,fam,TX,NP]=keep;throw x}
-  views={};laid={};bands=[];cols=[];G=null;box=null;only=null;lineOf=null;sel=null;hot=new Set;hotF=new Set;mode='tree';$('mT').setAttribute('aria-pressed',true);$('mK').setAttribute('aria-pressed',false);press();
+  flt=vis=fvis=lastF=null;undo=[];isoOn=true;bar();
+  views={};laid=laidAll={};bands=[];cols=[];G=null;box=null;only=null;lineOf=null;sel=null;hot=new Set;hotF=new Set;mode='tree';$('mT').setAttribute('aria-pressed',true);$('mK').setAttribute('aria-pressed',false);press();
   $('msg').textContent='Stammbaum wird angeordnet …';await new Promise(r=>setTimeout(r,30));
   hub=Object.keys(I)[0];const{cf}=pair();tops=cf?[hub,F[cf].sp.find(i=>i!==hub)]:[hub];
   side={};tops.forEach((t,n)=>anc(t).forEach(i=>side[i]??='ab'[n]));tops.forEach(t=>side[t]='r');
   try{await arrange()}catch(e){if(lay==='chrono')throw e;console.error(e);only=null;lay='chrono';press();await arrange()}
   legend();$('msg').textContent='';none();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));v=first();ask();
+  if(booted)writeHash();else{booted=true;await fromHash()}
 }
 const ro=new ResizeObserver(()=>{const b=$('stage').getBoundingClientRect(),r=Math.min(devicePixelRatio||1,2);vw=b.width;vh=b.height;cv.width=vw*r;cv.height=vh*r;draw()});ro.observe($('stage'));
 colors();const recolor=()=>{colors();ask()};matchMedia('(prefers-color-scheme:dark)').addEventListener('change',recolor);new MutationObserver(recolor).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -546,5 +635,5 @@ const refont=()=>{CARD.clear();ask()};document.fonts?.ready.then(refont);documen
 {const t=$('ged').textContent.trim(),q=new URLSearchParams(location.search).get('db'),name=/^[\w .-]+\.ged$/i.test(q||'')?q:'stammbaum.ged';
   if(t){$('save').hidden=false;$('save').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([TX+'\n'],{type:'text/plain'}));a.download='Stammbaum.ged';document.body.append(a);a.click();a.remove()}}
   (t?load(t):fetch(name).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>load(decode(b)))).catch(e=>{console.error(e);$('msg').textContent='Öffne oben über „GED-Datei öffnen“ deinen Stammbaum als GEDCOM-Datei (.ged) oder zieh sie hierher. Die Datei bleibt auf deinem Gerät und wird nicht hochgeladen.'})}
-window.__t={setMode,setLay,get lay(){return lay},get G(){return G},get drawn(){return drawn},get CARD(){return CARD},get DET(){return DET},rec,draw,load,recentre,get F(){return F},whole,first,get O(){return O},get clus(){return clus},showPlace,get mode(){return mode},get I(){return I},get edges(){return edges},get box(){return box},pick,at,fly,get v(){return v}};
+window.__t={setFilter,setIso,only1,addRoot,dropRoot,turn,get flt(){return flt},get vis(){return vis},get busy(){return busy},setMode,setLay,get lay(){return lay},get G(){return G},get drawn(){return drawn},get CARD(){return CARD},get DET(){return DET},rec,draw,load,recentre,get F(){return F},whole,first,get O(){return O},get clus(){return clus},showPlace,get mode(){return mode},get I(){return I},get edges(){return edges},get box(){return box},pick,at,fly,get v(){return v}};
 }</script></body></html>
