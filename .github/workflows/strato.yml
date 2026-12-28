@@ -1,0 +1,54 @@
+# Lädt die App nach jedem Merge auf main per SFTP zu Strato.
+# Es wird nur hochgeladen, nie gelöscht: stammbaum.ged, .htaccess und .htpasswd auf dem Server bleiben unberührt.
+name: Upload zu Strato
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: strato
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hochladen
+        env:
+          HOST: ${{ secrets.STRATO_HOST }}
+          BENUTZER: ${{ secrets.STRATO_USER }}
+          LFTP_PASSWORD: ${{ secrets.STRATO_PASSWORD }}
+          HOSTKEY: ${{ vars.STRATO_HOSTKEY }}
+          ORDNER: ${{ vars.STRATO_ORDNER || '/private/stammbaum' }}
+          PORT: ${{ vars.STRATO_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HOST" ] || [ -z "$BENUTZER" ] || [ -z "$LFTP_PASSWORD" ]; then
+            echo "::notice::Noch nicht eingerichtet: STRATO_HOST, STRATO_USER und STRATO_PASSWORD fehlen. Nichts hochgeladen."
+            exit 0
+          fi
+          # Ohne bekannten Server-Schlüssel wird kein Passwort gesendet
+          if [ -z "$HOSTKEY" ]; then
+            echo "Schlüssel des Servers, bitte prüfen und eine Zeile als Variable STRATO_HOSTKEY speichern:"
+            ssh-keyscan -T 15 -p "$PORT" "$HOST" 2>/dev/null | sed -E 's/^[^ ]+ //' | tee schluessel.txt
+            sed 's/^/server /' schluessel.txt | ssh-keygen -lf - || true
+            echo "::error::Die Variable STRATO_HOSTKEY fehlt. Der Wert steht im Protokoll. Nichts hochgeladen."
+            exit 1
+          fi
+          printf 'strato %s\n' "$HOSTKEY" > "$RUNNER_TEMP/known_hosts"
+          command -v lftp >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq lftp >/dev/null; }
+          mkdir paket
+          cp -r index.html karte.json schriften paket/
+          lftp <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 3
+          set net:timeout 20
+          set sftp:auto-confirm no
+          set sftp:connect-program "ssh -a -x -o HostKeyAlias=strato -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          open --env-password -u "$BENUTZER" -p $PORT "sftp://$HOST"
+          cd "$ORDNER"
+          mirror --reverse --no-perms --verbose=1 paket .
+          bye
+          LFTP
+          echo "::notice::Hochgeladen nach $ORDNER"
