@@ -86,7 +86,7 @@ h3{font:700 16px/1.2 "Alegreya Sans",sans-serif;margin:0 0 4px;color:var(--soft)
 #go{background:var(--water);color:var(--on);font-weight:700;margin-top:8px}
 </style>
 <section id="info" aria-live="polite"><div class="in"><p>Tippe auf eine Person, um ihre Daten zu sehen.</p></div></section>
-<script type="text/plain" id="ged"></script><script type="application/json" id="geo"></script><script type="text/plain" id="elk" data-src="lib/elk.bundled.js"></script>
+<script type="text/plain" id="ged"></script><script type="application/json" id="geo"></script>
 <script>{
 const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d');
 const W=178,H=62;                       // Größe einer Personenkarte
@@ -152,8 +152,8 @@ const parents=p=>p.fc.flatMap(f=>F[f].sp);
 function anc(id,fams){const s=new Set,q=[id];while(q.length){const p=I[q.pop()];for(const f of p.fc){fams?.add(f);for(const i of F[f].sp)if(!s.has(i)){s.add(i);q.push(i)}}}return s}
 function desc(id,fams){const s=new Set,q=[id];while(q.length){const p=I[q.pop()];for(const f of p.fs){if(F[f].ch.length)fams?.add(f);for(const i of F[f].ch)if(!s.has(i)){s.add(i);q.push(i)}}}return s}
 
-/* ---------- Anordnen mit ELK ----------
-   Mitte: die erste Person der Datei und ihr Ehepartner. Ihre Familie wächst nach links, die des Partners nach rechts.
+/* ---------- Anordnen ----------
+   Zentriert, Mitte: die erste Person der Datei und ihr Ehepartner. Ihre Familie wächst nach links, die des Partners nach rechts.
    Wer nur zu einer Familie gehört, steht als Block mit seinen Geschwistern (oder dem Partner) zusammen. */
 function walk(id,cut){ // Generation je Person, ohne die Familie cut zu durchqueren
   const gen={[id]:0},fg={},q=[id],put=(i,g)=>{if(!(i in gen)&&(!only||only.has(i))){gen[i]=g;q.push(i)}};
@@ -168,23 +168,77 @@ function near(id,max){ // die nächsten Verwandten: Eltern und Kinder zuerst, Se
     const put=(j,w)=>{if(!done.has(j)&&!(c[j]<=d+w)){c[j]=d+w;(B[d+w]??=[]).push(j)}};
     for(const f of I[i].fc){F[f].sp.forEach(j=>put(j,2));F[f].ch.forEach(j=>put(j,3))}for(const f of I[i].fs){F[f].sp.forEach(j=>put(j,1));F[f].ch.forEach(j=>put(j,2))}}
   return done}
-async function block({gen,fg},right,hub){ // right: Vorfahren rechts. hub: Person, die mit der Mitte verbunden wird
-  const nodes={},of={},fs=Object.keys(fg),GAP=8;
-  for(const i in gen){const p=I[i],one=[...p.fs,...p.fc].filter(f=>f in fg).length===1&&i!==hub,f1=p.fs.find(f=>f in fg),key=one?'g'+(f1||p.fc.find(f=>f in fg))+(f1?'s':'c'):i;(nodes[key]??=[]).push(i);of[i]=key}
-  for(const l of Object.values(nodes))l.sort((a,b)=>(I[a].b?.y||'9999').localeCompare(I[b].b?.y||'9999'));
-  const lo=Math.min(...Object.values(gen))-1,E={};
-  for(const f of fs){for(const i of F[f].sp)if(of[i])E[f+'>s>'+of[i]]={id:f+'>s>'+of[i],sources:[of[i]],targets:[f]};for(const i of F[f].ch)if(of[i])E[f+'>c>'+of[i]]={id:f+'>c>'+of[i],sources:[f],targets:[of[i]]}}
-  const g={id:'r',layoutOptions:{'elk.algorithm':'layered','elk.direction':'RIGHT','elk.edgeRouting':'ORTHOGONAL','elk.layered.layering.strategy':'INTERACTIVE','elk.layered.nodePlacement.strategy':'NETWORK_SIMPLEX','elk.layered.thoroughness':only?'5':'60','elk.layered.mergeEdges':'true','elk.spacing.nodeNode':'22','elk.spacing.edgeNode':'12','elk.spacing.edgeEdge':'10','elk.layered.spacing.nodeNodeBetweenLayers':'34','elk.layered.spacing.edgeNodeBetweenLayers':'20','elk.layered.spacing.edgeEdgeBetweenLayers':'9','elk.separateConnectedComponents':'false'},
-    children:[...Object.entries(nodes).map(([k,l])=>({id:k,width:W,height:l.length*(H+GAP)-GAP,x:-gen[l[0]]*600,y:0})),...fs.map(f=>({id:f,width:10,height:10,x:-fg[f]*600+300,y:0})),...(hub?[{id:'hub',width:2,height:2,x:-lo*600,y:0}]:[])],
-    edges:[...Object.values(E),...(hub?[{id:'hub>h>'+hub,sources:[hub],targets:['hub']}]:[])]};
-  const o=await new(await elk())().layout(g),w=o.width,X=(x,ww=0)=>right?w-x-ww:x,out={w,h:o.height,p:{},f:{},e:[]};
-  for(const n of o.children){if(n.id==='hub')out.hub=[X(n.x,2),n.y+1];else if(F[n.id])out.f[n.id]=[X(n.x,10),n.y];else nodes[n.id].forEach((i,k)=>out.p[i]=[X(n.x,W),n.y+k*(H+GAP)])}
-  for(const e of o.edges){const [f,t,k]=e.id.split('>'),s=e.sections[0],pts=[s.startPoint,...(s.bendPoints||[]),s.endPoint].map(p=>[X(p.x),p.y]);
-    if(t==='h'){out.he=pts;continue}
-    if(t==='s')pts.reverse(); // immer vom Familienpunkt zur Karte
-    const l=nodes[k];if(l.length===1){out.e.push({f,i:k,up:t==='s',p:pts});continue}
-    const [ex,ey]=pts[pts.length-1],prev=pts[pts.length-2],d=Math.sign(prev[0]-ex)||1,bx=ex+d*11;
-    for(const i of l){const cy=out.p[i][1]+H/2;out.e.push({f,i,up:t==='s',p:[...pts.slice(0,-1),[bx,ey],...(Math.abs(cy-ey)<.5?[]:[[bx,cy]]),[ex,cy]]})}}
+/* Kern beider Anordnungen: Zweige entlang der Abstammung zu Paketen zusammensetzen.
+   Zu jeder Familie gehören drei Pakete: oben der Zweig des Vaters, unten der Zweig der Mutter, dazwischen die Kinder mit ihren Nachkommen.
+   Zwei Ahnenzweige teilen sich nie dieselbe Höhe, darum mischen sich keine Linien. Y ist immer relativ zum eigenen Paket. */
+function weave(GEN,lead){ // GEN: Spalte je Person, wer fehlt, wird nicht gezeigt. lead: direkte Vorfahren, sie bekommen ihren Platz nur über ihre Kinder
+  const Y={},LN={},seen=new Set,sF=new Set,NEAR=8,GAP=22,ROOM=(a,b)=>Math.min(a.n,b.n)>3?50:GAP,FAR=(a,b)=>{const m=Math.min(a.n,b.n),x=Math.max(a.n,b.n);return x<2?8:m<5?18:m<16?30:64}; // kleine Zweige rücken enger zusammen
+ let L=[];
+  const line=n=>{const l={n,p:[]};L.push(l);return l},ok=i=>i in GEN&&!seen.has(i),by=(a,b)=>(I[a].b?.y||'9999').localeCompare(I[b].b?.y||'9999');
+  const kids=f=>F[f].ch.filter(i=>ok(i)&&!lead.has(i)).sort(by),duo=f=>{const s=F[f].sp,fa=s.find(i=>I[i].sex==='M')||s.find(i=>I[i].sex!=='F');return[fa,s.find(i=>i!==fa)].map(i=>i&&ok(i)?i:null)};
+  // Generatoren mit eigenem Stapel, damit auch sehr lange Verwandtschaftsketten gehen
+  const run=g=>{const s=[g];let x;while(s.length){const q=s[s.length-1].next(x);x=undefined;if(q.done){s.pop();x=q.value}else s.push(q.value)}return x};
+  const card=(i,y)=>{const g=GEN[i];Y[i]=y;return{n:1,c:{[g]:[i]},lo:{[g]:y},hi:{[g]:y+H}}};
+  function join(a,b,d){ // b um d verschoben zu a legen, bewegt wird das kleinere Paket
+    if(a.n<b.n)[a,b,d]=[b,a,-d];a.n+=b.n;for(const g in b.c){const l=b.c[g],t=a.c[g];for(const i of l){Y[i]+=d;t&&t.push(i)}if(!t)a.c[g]=l;a.lo[g]=Math.min(a.lo[g]??1/0,b.lo[g]+d);a.hi[g]=Math.max(a.hi[g]??-1/0,b.hi[g]+d)}return a}
+  const top=b=>Math.min(...Object.values(b.lo)),end=b=>Math.max(...Object.values(b.hi));
+  const below=(a,b,gap)=>{let d=-1/0;for(const g in b.lo)if(g in a.hi)d=Math.max(d,a.hi[g]+gap-b.lo[g]);return d}; // nur gemeinsame Spalten zählen
+  const under=(a,b,gap)=>end(a)+gap-top(b);                                                                        // ganz darunter
+  const stack=l=>l.filter(Boolean).reduce((a,b)=>{if(!a)return b;const d=below(a,b,a.n+b.n>2?ROOM(a,b):NEAR);return join(a,b,d>-1/0?d:under(a,b,GAP))},null);
+  const mean=l=>{const y=l.map(i=>Y[i]);return y.length?(Math.min(...y)+Math.max(...y))/2:0};
+  function beside(a,b,d){ // b möglichst nahe an d legen, ohne Karten von a zu treffen
+    const no=[];for(const g in b.c)for(const j of a.c[g]||[])for(const i of b.c[g])no.push([Y[j]-Y[i]-H-NEAR,Y[j]-Y[i]+H+NEAR]);no.sort((p,q)=>p[0]-q[0]);
+    let lo=-1/0,hi=1/0;const m=[];for(const q of no){const z=m[m.length-1];if(z&&q[0]<z[1])z[1]=Math.max(z[1],q[1]);else m.push([...q])}
+    for(const[p,q]of m)if(d>p&&d<q){lo=p;hi=q}return join(a,b,lo===-1/0?d:d-lo<hi-d?lo:hi)}
+  function trio(A,G,B,a,c,b){ // Vaterzweig, Kinder, Mutterzweig. a, c, b: Personen, zwischen denen die Linien laufen
+    if(!A&&!B)return G;if(!G)return A&&B?join(A,B,under(A,B,FAR(A,B))):A||B;
+    if(!B)return join(A,G,Math.max(below(A,G,ROOM(A,G)),mean(a)-mean(c)));if(!A)return join(G,B,Math.max(below(G,B,ROOM(G,B)),mean(c)-mean(b)));
+    const far=under(A,B,FAR(A,B)),lo=below(A,G,ROOM(A,G)),gb=below(G,B,ROOM(G,B)),want=(mean(a)+mean(b)+far)/2-mean(c),dG=Math.max(lo,Math.min(want,far-gb)),dB=Math.max(far,dG+gb);
+    const y=Y[c[0]];A=join(A,G,dG);const z=Y[c[0]]-y;return join(A,B,dB+z-dG)}
+  function*down(i,l,ghost){ // Person mit allen Partnern und Nachkommen, dazu die Herkunft der Partner
+    if(seen.has(i))return null;seen.add(i);const mem=[i],fams=[];
+    for(const m of mem)for(const f of I[m].fs)if(!sF.has(f)){sF.add(f);fams.push(f);for(const o of F[f].sp)if(ok(o)&&!lead.has(o)){seen.add(o);mem.push(o)}}
+    let P=null;mem.forEach((m,n)=>{LN[m]=l;l.p.push(m);const q=card(m,n*(H+NEAR));P=P?join(P,q,0):q});if(ghost)for(const g of ghost)P=join(P,card(g,0),0);
+    const ks=[],bs=[];for(const f of fams)for(const c of kids(f)){const b=yield down(c,l);if(b){ks.push(c);bs.push(b)}}
+    let B=stack(bs);B=B?beside(B,P,mean(ks)-mean(mem)):P;
+    for(const m of mem)if(m!==i)for(const f of I[m].fc)if(!sF.has(f)&&!F[f].sp.some(x=>lead.has(x)))B=stack([B,yield family(f,line(I[m].n))]);
+    return B}
+  function*family(f,l,own,p,kind){ // Eltern samt Vorfahren und Geschwister. own: das Paket der Person p, von der wir kommen
+    sF.add(f);const[fa,mo]=duo(f),ks=[],bs=[];for(const c of kids(f)){const b=yield down(c,l);if(b){ks.push(c);bs.push(b)}}
+    if(own){kind==='w'?bs.unshift(own):bs.push(own);ks.push(p)}
+    const G=stack(bs),A=fa&&(yield climb(fa,l,'h')),B=mo&&(yield climb(mo,fa?line(I[mo].n):l,'w'));return trio(A,G,B,[fa],ks,[mo])}
+  function*climb(i,l,kind,ghost){let B=yield down(i,l,ghost),n=0;if(B)for(const f of I[i].fc)if(!sF.has(f))B=n++?stack([B,yield family(f,line(I[i].n))]):yield family(f,l,B,i,kind);return B}
+  const flat=B=>{const t=top(B);for(const g in B.c)for(const i of B.c[g])Y[i]=Math.round(Y[i]-t);return end(B)-t};
+  return{Y,LN,seen,sF,line,run,down,climb,kids,duo,stack,trio,join,under,flat,get L(){return L},set L(l){L=l}};
+}
+/* Spalten und dazwischen je Familie eine eigene senkrechte Linie */
+function wires(GEN,Y,fams){
+  // Reihenfolge der Spuren von links nach rechts, mit möglichst wenigen Kreuzungen: Kinder gehen nach links ab, Eltern nach rechts
+  const over=(c,d)=>{let n=0;for(const p of c.ps)if(p[1]>d.a&&p[1]<d.b)n++;for(const k of d.ks)if(k[1]>c.a&&k[1]<c.b)n++;return n}; // c links von d
+  const order=l=>{l.sort((a,b)=>a.a-b.a);const out=[];for(let i=0;i<l.length;){let j=i,e=l[i].b;while(++j<l.length&&l[j].a<=e+10)e=Math.max(e,l[j].b);const set=l.slice(i,j).sort((a,b)=>(a.b-a.a)-(b.b-b.a)),o=[];i=j;
+      if(set.length>150){out.push(...set);continue}
+      for(const c of set){let sum=o.reduce((s,d)=>s+over(c,d),0),best=sum,at=0;o.forEach((d,n)=>{sum+=over(d,c)-over(c,d);if(sum<best){best=sum;at=n+1}});o.splice(at,0,c)}out.push(...o)}return out};
+  let lo=0,hi=0;for(const i in GEN){if(GEN[i]<lo)lo=GEN[i];if(GEN[i]>hi)hi=GEN[i]}const X={},ch={},E=[],P={};
+  for(const f of fams){const sp=f.sp.filter(i=>i in Y),kd=f.ch.filter(i=>i in Y);if(!sp.length&&!kd.length)continue;const g=sp.length?Math.max(...sp.map(i=>GEN[i])):Math.max(...kd.map(i=>GEN[i]))+1;
+    const ps=sp.map(i=>[i,Y[i]+H/2+[7,21,-7,-21][I[i].fs.indexOf(f.id)%4]]),ks=kd.map(i=>[i,Y[i]+H/2]),ys=[...ps,...ks].map(a=>a[1]);(ch[g]??=[]).push({f,ps,ks,a:Math.min(...ys),b:Math.max(...ys)})}
+  let x=0;
+  for(let g=lo;g<=hi+1;g++){const l=order(ch[g]||[]),lane=[];
+    for(const c of l){let k=lane.length;while(k&&lane[k-1].every(q=>q[1]+10<c.a||q[0]-10>c.b))k--;if(k===lane.length)k>79?k=79:lane.push([]);lane[k].push([c.a,c.b]);c.k=k}
+    if(g===lo&&l.length||g>lo)x+=(g>lo?W:0)+52+Math.max(0,lane.length-1)*12;if(g<=hi)X[g]=x;const x0=x-26-(lane.length-1)*12;
+    for(const c of l){const bx=x0+c.k*12,m=c.ps.length?c.ps:c.ks,fy=m.reduce((s,a)=>s+a[1],0)/m.length;P[c.f.id]=[bx-5,fy-5];
+      const wire=(i,up,y)=>E.push({f:c.f.id,i,up,p:Math.abs(y-fy)<.5?[[bx,fy],[GEN[i],y]]:[[bx,fy],[bx,y],[GEN[i],y]]});
+      c.ps.forEach(([i,y])=>wire(i,true,y));c.ks.forEach(([i,y])=>wire(i,false,y))}}
+  for(const e of E){const p=e.p[e.p.length-1];p[0]=X[p[0]]+(e.up?0:W)}
+  return{X,E,P,lo,hi,w:X[hi]+W};
+}
+function block({gen,fg},right,hub){ // eine Hälfte der zentrierten Ansicht. right: Vorfahren rechts. hub: Person, die mit der Mitte verbunden wird
+  const GEN={...gen},root=hub||Object.keys(gen)[0],T=weave(GEN,anc(root)),gh=[];for(const f in F)if(!(f in fg))T.sF.add(f);
+  if(hub)for(let g=Math.min(0,...Object.values(gen));g<0;g++){const k='~'+g;GEN[k]=g;gh.push(k)} // Platz für die Linie zur Mitte freihalten
+  let B=T.run(T.climb(root,T.line(I[root].n),'h',gh));for(const i in gen)if(!T.seen.has(i)){const b=T.run(T.climb(i,T.line(I[i].n),'h'));if(b)B=T.join(B,b,T.under(B,b,90))}
+  const h=T.flat(B),Y=T.Y;for(const k of gh){delete GEN[k];delete Y[k]}
+  const q=wires(GEN,Y,Object.keys(fg).map(f=>F[f])),w=q.X[q.hi]+W,X=(x,ww=0)=>right?x:w-x-ww,out={w,h,p:{},f:{},e:q.E.map(e=>({...e,p:e.p.map(a=>[X(a[0]),a[1]])}))};
+  for(const i in Y)out.p[i]=[X(q.X[GEN[i]],W),Y[i]];for(const f in q.P)out.f[f]=[X(q.P[f][0],10),q.P[f][1]];
+  if(hub){const y=Y[hub]+H/2;out.hub=[X(0),y];out.he=[[X(q.X[0]),y],[X(0),y]]}
   return out;
 }
 function setAt(b,dx,dy){for(const i in b.p){I[i].x=b.p[i][0]+dx;I[i].y=b.p[i][1]+dy}for(const f in b.f){F[f].x=b.f[f][0]+dx;F[f].y=b.f[f][1]+dy}
@@ -195,16 +249,16 @@ function pair(me=hub){ // die Hauptperson und ihr Partner, dazu wer zu welcher F
   if(cf&&!only&&!sub){fam={};for(const i in A.gen)fam[i]='a';for(const i in B.gen)fam[i]='b'}
   return{A,B,cf};
 }
-async function centre(){
+function centre(){
   edges=[];caps=[];bands=[];cols=[];let w,h;const me=NP>MAXCENTRE&&sel||hub,done=new Set;only=NP>MAXCENTRE?near(me,MAXCENTRE):null;if(only)for(const i in I)I[i].x=I[i].y=undefined;let{A,B,cf}=pair(me);
-  if(cf){const o=F[cf].sp.find(i=>i!==me),a=await block(A,false,me),b=await block(B,true,o),mid=W+120,top=Math.max(a.hub[1],b.hub[1]),ya=top-a.hub[1],yb=top-b.hub[1],bx=a.w+mid;
+  if(cf){const o=F[cf].sp.find(i=>i!==me),a=block(A,false,me),b=block(B,true,o),mid=W+120,top=Math.max(a.hub[1],b.hub[1]),ya=top-a.hub[1],yb=top-b.hub[1],bx=a.w+mid;
     setAt(a,0,ya);setAt(b,bx,yb);w=bx+b.w;const cx0=a.w+mid/2,c=[cx0,top];F[cf].x=cx0-5;F[cf].y=top-5;
     edges.push({f:cf,i:me,up:true,p:[c,...a.he.slice().reverse().map(p=>[p[0],p[1]+ya])]},{f:cf,i:o,up:true,p:[c,...b.he.slice().reverse().map(p=>[p[0]+bx,p[1]+yb])]});
     F[cf].ch.forEach((i,n)=>{I[i].x=cx0-W/2;I[i].y=top+50+n*(H+8);edges.push({f:cf,i,up:false,p:[c,[cx0,I[i].y]]});done.add(i)});
     h=Math.max(ya+a.h,yb+b.h,top+60+F[cf].ch.length*(H+8));for(const i in A.gen)done.add(i);for(const i in B.gen)done.add(i)
-  }else{A=walk(me);const a=await block(A,true);setAt(a,0,0);w=a.w;h=a.h;for(const i in A.gen)done.add(i)}
+  }else{A=walk(me);const a=block(A,true);setAt(a,0,0);w=a.w;h=a.h;for(const i in A.gen)done.add(i)}
   // Zweige ohne Verbindung darunter, nebeneinander
-  const rest=[];for(const i of only||Object.keys(I))if(!done.has(i)){const c=walk(i);Object.keys(c.gen).forEach(x=>done.add(x));rest.push(await block(c,true))}
+  const rest=[];for(const i of only||Object.keys(I))if(!done.has(i)){const c=walk(i);Object.keys(c.gen).forEach(x=>done.add(x));rest.push(block(c,true))}
   if(rest.length){rest.sort((a,b)=>b.h-a.h);let x=0,y=h+190,row=0;caps.push({x:0,y:h+140,t:sub?'Im Filter nicht verbunden':'Eigene Zweige, Verbindung noch offen'});w=Math.max(w,...rest.map(b=>b.w));
     for(const b of rest){if(x&&x+b.w>w){x=0;y+=row+90;row=0}setAt(b,x,y);x+=b.w+110;row=Math.max(row,b.h)}h=y+row}
   box={w,h};
@@ -220,82 +274,37 @@ async function centre(){
    Jede Generation ist eine Spalte, die jüngste steht links. In jeder Spalte gilt dieselbe Reihenfolge der Familienlinien,
    darum bleibt eine Linie über alle Spalten ein zusammenhängender Block. */
 function chrono(){
-  const R=14,GEN={},LN={},seen=new Set,sF=new Set,me=hub,{cf}=pair();let core=null;const mid=l=>l.sort((a,b)=>a-b)[l.length>>1],by=(a,b)=>(I[a].b?.y||'9999').localeCompare(I[b].b?.y||'9999');
-  edges=[];caps=[];bands=[];cols=[];
-  let L=[],col={};
-  const line=n=>{const l={n,p:[]};L.push(l);return l},emit=(i,l)=>{(col[GEN[i]]??=[]).push(i);LN[i]=l;l.p.push(i)};
-  const duo=f=>{const s=F[f].sp,fa=s.find(i=>I[i].sex==='M')||s.find(i=>I[i].sex!=='F');return[fa,s.find(i=>i!==fa)]};
-  // Reihenfolge der Linien: Tiefensuche. Als Generatoren mit eigenem Stapel, damit auch sehr lange Verwandtschaftsketten gehen
-  const go=g=>{const s=[g];while(s.length){const r=s[s.length-1].next();if(r.done)s.pop();else if(r.value)s.push(r.value)}},kids=f=>[...F[f].ch].sort(by);
-  function*down(i,l){if(seen.has(i))return;seen.add(i);emit(i,l);yield wed(i,l)}
-  function*wed(i,l){for(const f of I[i].fs){if(sF.has(f))continue;sF.add(f);const os=F[f].sp.filter(o=>o!==i&&!seen.has(o));
-    os.forEach(o=>{seen.add(o);emit(o,l)});for(const c of kids(f))yield down(c,l);for(const o of os){yield wed(o,l);const up=I[o].fc.filter(g=>!sF.has(g));if(up.length)yield above(up,line(I[o].n))}}}
-  function*above(fs,l){for(const f of fs){if(sF.has(f))continue;sF.add(f);const[fa,mo]=duo(f);for(const c of kids(f))yield down(c,l);if(fa)yield climb(fa,'h',l);if(mo)yield climb(mo,'w',fa?line(I[mo].n):l)}}
-  function*climb(i,kind,l){ // Vorfahr: Geschwister und Vaterseite bleiben in seiner Linie, die Mutter eröffnet eine neue
-    if(seen.has(i))return;seen.add(i);const up=I[i].fc.filter(f=>!sF.has(f));
-    if(kind==='w'){emit(i,l);yield wed(i,l);yield above(up,l);return}
-    const ms=[];for(const f of up){if(sF.has(f))continue;sF.add(f);const[fa,mo]=duo(f);if(fa){yield climb(fa,'h',l);if(mo)ms.push([mo,line(I[mo].n)])}else if(mo)ms.push([mo,l]);for(const c of kids(f))yield down(c,l)}
-    yield wed(i,l);emit(i,l);for(const m of ms)yield climb(m[0],'w',m[1]);
-  }
-  const main=walk(me).gen;Object.assign(GEN,main);
-  if(cf){sF.add(cf);const o=F[cf].sp.find(i=>i!==me);core=line('');core.core=true;
-    const half=function*(i,first){seen.add(i);const up=I[i].fc.filter(f=>!sF.has(f));
-      const par=function*(){for(const f of up){if(sF.has(f))continue;sF.add(f);const[fa,mo]=duo(f);if(fa)yield climb(fa,'h',line(I[fa].n));if(mo)yield climb(mo,'w',line(I[mo].n))}},sib=function*(){for(const f of I[i].fc)for(const c of kids(f))yield down(c,core)};
-      if(first){yield par();yield sib()}emit(i,core);yield wed(i,core);if(!first){yield sib();yield par()}};
-    go(half(me,true));for(const c of kids(cf))go(down(c,core));go(half(o,false))}else go(climb(me,'h',line(I[me].n)));
+  const GEN={},me=hub,{cf}=pair(),mid=l=>l.sort((a,b)=>a-b)[l.length>>1];edges=[];caps=[];bands=[];cols=[];
+  const main=walk(me).gen;Object.assign(GEN,main);const o=cf&&F[cf].sp.find(i=>i!==me),lead=anc(me);if(o)anc(o).forEach(i=>lead.add(i));
+  const T=weave(GEN,lead),{Y,LN,seen,line,run}=T;let B;
+  if(cf){ // beide Partner stehen beieinander, mit Kindern und Geschwistern, darüber und darunter ihre Vorfahren
+    const core=line('');core.core=true;const K=run(T.down(me,core)),side=i=>{const f=I[i].fc.find(f=>!T.sF.has(f));if(!f)return{s:[]};T.sF.add(f);const[fa,mo]=T.duo(f);
+      return{s:T.kids(f).map(c=>run(T.down(c,core))),b:T.trio(fa&&run(T.climb(fa,line(I[fa].n),'h')),null,mo&&run(T.climb(mo,line(I[mo].n),'w'))),at:[fa,mo].filter(Boolean)}},a=side(me),b=side(o);
+    B=T.trio(a.b,T.stack([...a.s,K,...b.s]),b.b,a.at,[me,o],b.at)
+  }else B=run(T.climb(me,line(I[me].n),'h'));
+  for(const i in main)if(!seen.has(i)){const b=run(T.climb(i,line(I[i].n),'h'));if(b)B=T.join(B,b,T.under(B,b,90))}
   const year=p=>+(p.b?.y||(p.d?.y&&p.d.y-60)||(p.fs.map(f=>F[f].m?.y).find(Boolean)||27)-27)||0,yG={};
   for(const i in main){const y=+I[i].b?.y;if(y)(yG[main[i]]??=[]).push(y)}
   const med={};for(const g in yG)med[g]=mid(yG[g]);
-  // Höhen: jede Karte rückt zu ihren Eltern und Kindern, ohne die Reihenfolge zu ändern
-  const Y={},lead=anc(me);if(cf)F[cf].sp.forEach(i=>anc(i).forEach(x=>lead.add(x)));
-  function rows(C,LL){
-    for(const l of LL){l.big=l.p.length>3||l.core;if(!l.big)continue;const c={};l.p.forEach(i=>c[GEN[i]]=(c[GEN[i]]||0)+1);l.g=+Object.keys(c).sort((a,b)=>c[b]-c[a]||a-b)[0]}
-    const gs=Object.keys(C).map(Number).sort((a,b)=>a-b),id=gs.flatMap(g=>C[g]),N=id.length,K={},y=new Float64Array(N),off=new Float64Array(N),st=[],en=[];
-    const kin=(a,b)=>I[a].fc.some(f=>I[b].fc.includes(f))||I[a].fs.some(f=>I[b].fs.includes(f));
-    let n=0;for(const g of gs){st.push(n);let o=0,q=null;for(const i of C[g]){if(q)o+=H+8+(LN[q]!==LN[i]?(LN[i].big&&LN[i].g===g?56:LN[i].big||LN[q].big?28:R):kin(q,i)?0:R);K[i]=n;y[n]=off[n]=o;q=i;n++}en.push(n)}
-    // wer zieht wen: je Karte Gruppen von Nachbarn mit Gewicht, hintereinander in Feldern
-    const gp=[0],mp=[0],wt=[],mem=[],add=(l,w,i)=>{let c=0;for(const x of l)if(x!==i&&x in K){mem.push(K[x]);c++}if(c){wt.push(w);mp.push(mem.length)}};
-    id.forEach((i,n)=>{const p=I[i],inn=core&&LN[i]===core;if(!inn||p.fs.includes(cf))for(const f of p.fc)add(F[f].sp,inn?1:lead.has(i)?4:1,i);
-      for(const f of p.fs)F[f].ch.length?add(F[f].ch,F[f].ch.some(c=>lead.has(c)||c===me)?3:1,i):add(F[f].sp,.5,i);
-      if(inn){const q=id[n-1],z=id[n+1];if(q&&LN[q]===core&&GEN[q]===GEN[i])add([q],30);if(z&&LN[z]===core&&GEN[z]===GEN[i])add([z],30);for(const f of p.fc)if(F[f].sp.some(x=>LN[x]===core))add(F[f].sp,20)}
-      gp.push(wt.length)});
-    const GP=Int32Array.from(gp),MP=Int32Array.from(mp),WT=Float64Array.from(wt),ME=Int32Array.from(mem),sv=new Float64Array(N),sw=new Float64Array(N),sn=new Int32Array(N),T=N<5000?90:N<30000?44:26;
-    for(let t=0;t<T;t++)for(let z=0;z<gs.length;z++){const c=t%2?z:gs.length-1-z;let top=0;
-      for(let n=st[c];n<en[c];n++){let s=0,w=0;for(let g=GP[n];g<GP[n+1];g++){let q=0;for(let m=MP[g];m<MP[g+1];m++)q+=y[ME[m]];s+=q/(MP[g+1]-MP[g])*WT[g];w+=WT[g]}
-        if(!w){s=y[n]*.1;w=.1}
-        let bv=s/w-off[n],bw=w,bn=1;while(top&&sv[top-1]>bv){top--;bv=(sv[top]*sw[top]+bv*bw)/(sw[top]+bw);bw+=sw[top];bn+=sn[top]}sv[top]=bv;sw[top]=bw;sn[top++]=bn}
-      let n=st[c];for(let b=0;b<top;b++)for(let k=0;k<sn[b];k++,n++)y[n]=sv[b]+off[n]}
-    let lo=1/0,hi=-1/0;for(let n=0;n<N;n++){y[n]=Math.round((y[n]-off[n])/R)*R+off[n];if(y[n]<lo)lo=y[n];if(y[n]>hi)hi=y[n]}
-    for(let n=0;n<N;n++)Y[id[n]]=y[n]-lo;return hi-lo+H}
-  const TOP=56;let h=rows(col,L)+TOP;for(const i in Y)Y[i]+=TOP;const L0=L;
+  const TOP=56;let h=T.flat(B)+TOP;for(const i in Y)Y[i]+=TOP;
   // Zweige ohne Verbindung darunter, nach Jahreszahlen in dieselben Spalten
-  L=[];const C0=col;col={};
+  let Z=null;
   for(const i in I)if(!seen.has(i)){const c=walk(i).gen,d=[];for(const x in c){const y=year(I[x]);if(y&&Object.keys(med).length)d.push(+Object.keys(med).reduce((a,b)=>Math.abs(med[b]-y)<Math.abs(med[a]-y)?b:a)-c[x])}
-    const s=genAll&&i in genAll&&me in genAll?genAll[i]-genAll[me]:d.length?mid(d):0;for(const x in c)GEN[x]=c[x]+s;go(climb(i,'h',line(I[i].n)))}
-  if(L.length){const old=new Set(Object.keys(Y)),y0=Math.ceil((h+230)/R)*R;caps.push({x:0,y:h+140,t:sub?'Im Filter nicht verbunden':'Eigene Zweige, Verbindung noch offen'});h=y0+rows(col,L);for(const i in Y)if(!old.has(i))Y[i]+=y0}
-  L=[...L0,...L];
-  // Spalten und dazwischen je Familie eine eigene senkrechte Linie
-  let lo=0,hi=0;for(const i in GEN){if(GEN[i]<lo)lo=GEN[i];if(GEN[i]>hi)hi=GEN[i]}const X={},ch={};
-  for(const f of Object.values(F)){const g=f.sp.length?Math.max(...f.sp.map(i=>GEN[i])):Math.max(...f.ch.map(i=>GEN[i]))+1;if(!f.sp.length&&!f.ch.length){f.x=f.y=0;continue}
-    const ps=f.sp.map(i=>[i,Y[i]+H/2+[7,21,-7,-21][I[i].fs.indexOf(f.id)%4]]),ks=f.ch.map(i=>[i,Y[i]+H/2]),ys=[...ps,...ks].map(a=>a[1]);(ch[g]??=[]).push({f,ps,ks,a:Math.min(...ys),b:Math.max(...ys)})}
-  let x=0;const lanes={};
-  for(let g=lo;g<=hi+1;g++){const l=(ch[g]||[]).sort((a,b)=>a.a-b.a),end=[];for(const c of l){let k=end.findIndex(e=>e+10<c.a);if(k<0){k=end.length;if(k>79){k=0;end.forEach((e,n)=>{if(e<end[k])k=n})}}end[k]=Math.max(end[k]??-1e9,c.b);c.k=k}
-    if(g===lo&&l.length||g>lo)x+=(g>lo?W:0)+52+Math.max(0,end.length-1)*12;if(g<=hi)X[g]=x;const x0=x-26-(end.length-1)*12;
-    for(const c of l){const bx=x0+c.k*12,m=c.ps.length?c.ps:c.ks,fy=m.reduce((s,a)=>s+a[1],0)/m.length;c.f.x=bx-5;c.f.y=fy-5;
-      const wire=(i,up,y,px)=>edges.push({f:c.f.id,i,up,p:Math.abs(y-fy)<.5?[[bx,fy],[px,y]]:[[bx,fy],[bx,y],[px,y]]});
-      c.ps.forEach(([i,y])=>wire(i,true,y,GEN[i]));c.ks.forEach(([i,y])=>wire(i,false,y,GEN[i]))}}
-  for(const e of edges){const p=e.p[e.p.length-1];p[0]=X[p[0]]+(e.up?0:W)}
+    const s=genAll&&i in genAll&&me in genAll?genAll[i]-genAll[me]:d.length?mid(d):0;for(const x in c)GEN[x]=c[x]+s;Z=T.stack([Z,run(T.climb(i,line(I[i].n),'h'))]);for(const x in c)if(!seen.has(x))Z=T.stack([Z,run(T.climb(x,line(I[x].n),'h'))])}
+  if(Z){const y0=h+230,z=T.flat(Z);caps.push({x:0,y:h+140,t:sub?'Im Filter nicht verbunden':'Eigene Zweige, Verbindung noch offen'});for(const g in Z.c)for(const i of Z.c[g])Y[i]+=y0;h=y0+z}
+  const L=T.L,{X,E,P,lo,hi}=wires(GEN,Y,Object.values(F));edges=E;for(const f of Object.values(F))[f.x,f.y]=P[f.id]||[0,0];
+  for(const l of L){l.big=l.p.length>3||l.core;if(!l.big)continue;const c={};l.p.forEach(i=>c[GEN[i]]=(c[GEN[i]]||0)+1);l.g=+Object.keys(c).sort((a,b)=>c[b]-c[a]||a-b)[0]}
   for(const i in I){I[i].x=X[GEN[i]];I[i].y=Y[i]}
   // Flächen und Namen der Linien, Köpfe der Spalten
-  labels=[];const nr={a:0,b:0};
-  L.forEach(l=>{if(!l.big)return;const s=fam[l.p[0]]||'o',r={},rs=[],end={};for(const i of[...l.p].sort((a,b)=>Y[a]-Y[b])){const g=GEN[i],t=end[g];if(t&&Y[i]-(t[1]+t[3])<120)t[3]=Y[i]+H+8-t[1];else rs.push(end[g]=[X[g]-12,Y[i]-8,W+24,H+16]);const q=r[g]??=[1e9,-1e9];q[0]=Math.min(q[0],Y[i]);q[1]=Math.max(q[1],Y[i]+H)}
+  labels=[];const nr={a:0,b:0},nx={},by={};for(const i in Y)(by[GEN[i]]??=[]).push(i);for(const g in by)by[g].sort((a,b)=>Y[a]-Y[b]).forEach((i,n,l)=>nx[i]=l[n-1]);
+  L.forEach(l=>{if(!l.big)return;const s=fam[l.p[0]]||'o',r={},rs=[],end={};for(const i of[...l.p].sort((a,b)=>Y[a]-Y[b])){const g=GEN[i],t=end[g];if(t&&LN[nx[i]]===l&&Y[i]-(t[1]+t[3])<120)t[3]=Y[i]+H+8-t[1];else rs.push(end[g]=[X[g]-12,Y[i]-8,W+24,H+16]);const q=r[g]??=[1e9,-1e9];q[0]=Math.min(q[0],Y[i]);q[1]=Math.max(q[1],Y[i]+H)}
     nr[s]=(nr[s]||0)+1;bands.push({s:l.core?'o':s,n:l.core?'':l.n||'Nachname offen',alt:nr[s]%2,x:X[l.g],y:r[l.g][0]-16,r:rs});
     if(l.n)labels.push({n:l.n,c:l.p.length,x:X[l.g]+W/2,y:(r[l.g][0]+r[l.g][1])/2})});
   labels.sort((a,b)=>b.c-a.c);
-  const two=cf?F[cf].sp.map(i=>I[i]):[I[me]],T=['Eltern','Großeltern','Urgroßeltern','Ururgroßeltern'],ys={};
+  const two=cf?F[cf].sp.map(i=>I[i]):[I[me]],TT=['Eltern','Großeltern','Urgroßeltern','Ururgroßeltern'],ys={};
   for(const i in GEN){const y=+I[i].b?.y;if(y)(ys[GEN[i]]??=[]).push(y)}
   for(let g=lo;g<=hi;g++){const y=(ys[g]||[]).sort((a,b)=>a-b);
-    cols.push({x:X[g],t:g<-1?(g===-2?'Enkel':g===-3?'Urenkel':-g+' Gen. danach'):g===-1?'Kinder':g===0?(two.some(p=>p.priv)?'Heute':two.map(p=>p.g||p.n||'?').join(' und ')):T[g-1]||g+' Gen. zurück',y:y.length?(y[0]===y[y.length-1]?''+y[0]:y[0]+'–'+y[y.length-1]):'',m:y.length?y[y.length>>1]:''})}
+    cols.push({x:X[g],t:g<-1?(g===-2?'Enkel':g===-3?'Urenkel':-g+' Gen. danach'):g===-1?'Kinder':g===0?(two.some(p=>p.priv)?'Heute':two.map(p=>p.g||p.n||'?').join(' und ')):TT[g-1]||g+' Gen. zurück',y:y.length?(y[0]===y[y.length-1]?''+y[0]:y[0]+'–'+y[y.length-1]):'',m:y.length?y[y.length>>1]:''})}
   box={w:X[hi]+W,h};
 }
 /* ---------- Kacheln ----------
@@ -327,16 +336,14 @@ async function compute(){ // mit Filter: dieselbe Anordnung auf einem Teilgraphe
   const g=[I,F,hub,NP,sel],i2={},f2={};genAll=walk(hub).gen;
   for(const i of vis)i2[i]=Object.assign(Object.create(I[i]),{fs:[],fc:[],x:undefined,y:undefined});
   for(const i in F){const sp=F[i].sp.filter(j=>vis.has(j)),ch=F[i].ch.filter(j=>vis.has(j));if(sp.length+ch.length<2)continue;f2[i]=Object.assign(Object.create(F[i]),{sp,ch,x:undefined,y:undefined});sp.forEach(j=>i2[j].fs.push(i));ch.forEach(j=>i2[j].fc.push(i))}
-  if(lay!=='chrono')document.body.inert=true; // ELK rechnet nebenher, solange darf niemand den Teilgraphen anfassen
-  try{I=i2;F=f2;hub=flt.roots[0].id;NP=vis.size;if(sel&&!vis.has(sel))sel=null;sub=true;lay==='chrono'?chrono():await centre()}
-  finally{[I,F,hub,NP,sel]=g;sub=false;genAll=null;only=null;document.body.inert=false}
+  try{I=i2;F=f2;hub=flt.roots[0].id;NP=vis.size;if(sel&&!vis.has(sel))sel=null;sub=true;lay==='chrono'?chrono():centre()}
+  finally{[I,F,hub,NP,sel]=g;sub=false;genAll=null;only=null}
   for(const[a,b]of[[I,i2],[F,f2]])for(const i in a){a[i].x=b[i]?.x;a[i].y=b[i]?.y}
 }
 async function arrange(){ // gewählte Anordnung berechnen oder aus dem Speicher holen
   const s=laid[lay];if(!s){await compute();G=tiles();const pos=o=>{const r=[];for(const i in o)if(o[i].x!==undefined)r.push(o[i],o[i].x,o[i].y);return r};laid[lay]={G,edges,labels,caps,bands,cols,box,i:pos(I),f:pos(F)};return}
   ({G,edges,labels,caps,bands,cols,box}=s);if(s.i.length<NP*3)for(const i in I)I[i].x=I[i].y=undefined;for(const l of[s.i,s.f])for(let n=0;n<l.length;n+=3){l[n].x=l[n+1];l[n].y=l[n+2]}
 }
-let elkP;const elk=()=>elkP??=new Promise((ok,no)=>{if(window.ELK)return ok(ELK);const t=$('elk'),s=document.createElement('script');if(t.textContent.trim()){s.textContent=t.textContent;document.head.append(s);return ok(ELK)}s.src=t.dataset.src;s.onload=()=>ok(ELK);s.onerror=()=>{elkP=null;no(Error('ELK'))};document.head.append(s)});
 const first=()=>{ // Startansicht: chronologisch alle Spalten in voller Breite, auf Höhe der ersten Person
   if(lay!=='chrono'||iso())return whole();const w=whole(),k=Math.max(w.k,Math.min(1,(vw-28)/box.w,1)),p=I[hub];if(k<=w.k*1.05)return w;return{k,x:14,y:Math.min(HEAD+16,vh/2-(p.y+H/2)*k)}};
 let busy=false;

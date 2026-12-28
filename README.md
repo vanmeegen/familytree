@@ -10,6 +10,10 @@ Oben auf „GED-Datei öffnen“ tippen oder die Datei auf die Seite ziehen. Die
 
 Dieses Repository enthält keine Stammbaumdaten. `.gitignore` schließt GEDCOM-Dateien aus, damit keine versehentlich veröffentlicht wird.
 
+## Anordnung
+
+Beide Ansichten folgen der Abstammung: Zu jeder Familie gehören der Zweig des Vaters (oben), der Zweig der Mutter (unten) und dazwischen die Kinder mit ihren Nachkommen. Zwei Ahnenzweige teilen sich nie dieselbe Höhe, darum bleibt jede Linie ein geschlossener Block. „Chronologisch“ zeigt alles in gemeinsamen Generationsspalten, „Zentriert“ die Familie der Hauptperson links und die des Partners rechts.
+
 ## Filtern
 
 Eine Person antippen und „Nur diesen Zweig zeigen“ wählen: Übrig bleiben die Person, ihre Vorfahren und ihre Nachfahren, neu angeordnet.
@@ -32,6 +36,5 @@ Dann http://localhost:8000 öffnen. Liegt eine `stammbaum.ged` neben der `index.
 
 ## Fremde Bestandteile
 
-- [elkjs](https://github.com/kieler/elkjs) 0.12.2 (EPL-2.0), Anordnung des Graphen
 - Alegreya und Alegreya Sans (SIL Open Font License)
 - Kartendaten: Natural Earth (gemeinfrei)
